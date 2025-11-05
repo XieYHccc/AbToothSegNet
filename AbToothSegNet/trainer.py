@@ -4,9 +4,8 @@ import torch
 import wandb
 from torch.optim.lr_scheduler import ExponentialLR
 from AbToothSegNet.external.scheduler import build_scheduler_from_cfg
-from AbToothSegNet.utils.loss_utils import LossMeter
 from AbToothSegNet.generator import get_generator_set
-from AbToothSegNet.utils.loss_utils import LossMeter
+from AbToothSegNet.loss_meter import LossMeter
 from tqdm import tqdm
 from math import inf
 
@@ -76,11 +75,11 @@ class Trainer:
         for batch_idx, batch_item in tqdm(enumerate(self.train_loader), total=len(self.train_loader), smoothing=0.9):
             points = batch_item["feat"].cuda()
             seg_label = batch_item["gt_seg_label"].cuda()
-            # loss = self.model(points, seg_label)
-            # loss_sum = loss.get_sum()
-            outputs = self.model(points)
-            loss = self.model.compute_loss(outputs, seg_label)
+            loss = self.model.step(points, seg_label)
             loss_sum = loss.get_sum()
+            # outputs = self.model(points)
+            # loss = self.model.compute_loss(outputs, seg_label)
+            # loss_sum = loss.get_sum()
             self.optimizer.zero_grad()
             #with torch.autograd.set_detect_anomaly(True):
             loss_sum.backward()
@@ -111,9 +110,9 @@ class Trainer:
         for batch_idx, batch_item in enumerate(self.val_loader):
             points = batch_item["feat"].cuda()
             seg_label = batch_item["gt_seg_label"].cuda()
-            # loss = self.model(points, seg_label)
-            outputs = self.model(points)
-            loss = self.model.compute_loss(outputs, seg_label)
+            loss = self.model.step(points, seg_label)
+            # outputs = self.model(points)
+            # loss = self.model.compute_loss(outputs, seg_label)
             total_loss_meter.aggr(loss.get_loss_dict_for_print("val"))
 
         avg_total_loss = total_loss_meter.get_avg_results()
@@ -126,6 +125,6 @@ class Trainer:
                 self.save_model("val")
 
     def run(self):
-        for epoch in range(60):
+        for epoch in range(90):
             self.train(epoch)
             self.validate(epoch, True)

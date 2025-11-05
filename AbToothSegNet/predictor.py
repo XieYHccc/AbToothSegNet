@@ -2,7 +2,7 @@ import torch
 import numpy as np
 from sklearn.neighbors import KDTree
 from AbToothSegNet.models.base_model import BaseModel
-from AbToothSegNet.utils.io_utils import load_mesh, get_jaw_type_from_path
+from AbToothSegNet.utils.gen_utils import load_mesh, get_jaw_type_from_path
 from AbToothSegNet.utils.pointops_utils import pc_normalize, farthest_point_sample_torch
 
 class Predictor:

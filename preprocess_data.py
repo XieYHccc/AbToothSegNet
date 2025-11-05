@@ -2,7 +2,7 @@ import argparse
 import os
 import numpy as np
 from glob import glob
-from AbToothSegNet.utils.io_utils import load_json, load_mesh
+from AbToothSegNet.utils.gen_utils import load_json, load_mesh
 from AbToothSegNet.utils.pointops_utils import pc_normalize, farthest_point_sample_torch
 
 def parse_args():
@@ -40,7 +40,7 @@ def main(args):
         loaded_json = load_json(json_path_map[basename])
         labels = np.array(loaded_json['labels']).reshape(-1, 1)
 
-        # map FDI labels to 0-16
+        # map FDI labels to 0-16， 0 means gingiva, 1 means first incisor...
         if loaded_json['jaw'] == 'lower':
             labels -= 20
         labels[labels // 10 == 1] %= 10

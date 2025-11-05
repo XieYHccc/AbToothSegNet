@@ -1,9 +1,10 @@
-from typing import Dict
-
+import os
 import torch
 import torch.nn.functional as F
 from torch import nn
-import os
+from sklearn.neighbors import KDTree
+
+from AbToothSegNet.utils.pointops_utils import pc_normalize, farthest_point_sample_torch
 
 def tensors_to_numpy(obj):
     """
@@ -25,61 +26,38 @@ def tensors_to_numpy(obj):
         return tuple(tensors_to_numpy(v) for v in obj)
     else:
         return obj  # Non-tensor, return as-is
-    
+
+
 class BaseModel(nn.Module):
-    def __init__(self, config):
-        super().__init__() 
-        self.config = config
-
-    def forward(self, inputs, targets=None):
-        """
-        Args:
-            intputs(torch.Tensor): (B, 6, 16000) batched point features(position and normal)
-            targets(torch.Tensor): (B, 1, 16000) batchedtarget labels
-        Retruns:
-            if targets is not None. return LossMap - a map from a named loss to a tensor storing the
-            loss, otherwise, return standard predicted output
-        """
-        if targets is not None:
-            return self.forward_training(inputs, targets)
-        else:
-            self.eval()
-            with torch.no_grad():
-                outputs = self.forward_inference(inputs)
-            if "cls_pred" in outputs:
-                outputs["labels"] = self.postprocess(outputs["cls_pred"])
-
-            return tensors_to_numpy(outputs)
-    
-    def forward_training(self, inputs, targets):
-        raise NotImplementedError
-
-    def forward_inference(self, inputs):
-        raise NotImplementedError
-
-    def postprocess(self, cls_pred):
-        probs = F.softmax(cls_pred, dim=1)
-        pred_labels = probs.argmax(axis=1)
-        pred_labels = pred_labels.cpu().detach().numpy()
-        batch_size = pred_labels.shape[0]
-        pred_labels.reshape(batch_size, 16000, 1)
-        return pred_labels
-
-
-class BaseModelP(nn.Module):
     def __init__(self, cfg):
-        super(BaseModelP, self).__init__()
+        super(BaseModel, self).__init__()
         self.cfg = cfg
 
-    def forward(self, x: torch.Tensor):
+    def forward(self, inputs):
         """
+        Args:
+            inputs: input tensor
         Returns:
             Dict[str, torch.Tensor]
         """
         raise NotImplementedError
 
-    def compute_loss(self, outputs: Dict[str, torch.Tensor], targets):
+    def compute_loss(self, outputs, targets):
         """
+        Args:
+            outputs: Dict[str, torch.Tensor]
+            targets: ground truth labels
+        Returns:
+            LossMap
+
+        """
+        raise NotImplementedError
+
+    def step(self, inputs, targets):
+        """
+        Args:
+            inputs: input tensor
+            targets: ground truth labels
         Returns:
             LossMap
 
@@ -87,27 +65,64 @@ class BaseModelP(nn.Module):
         raise NotImplementedError
 
     @torch.no_grad()
-    def predict(self, x):
+    def predict(self, vert_arr, jaw_type):
+        """
+        Args:
+            vert_arr (np.ndarray): (N, 6), position + normal
+            jaw_type (str): upper or lower
+        Returns:
+            outputs (dict): with key in output names
+        """
+        # normalize and downsample
+        vert_arr[:, :3] = pc_normalize(vert_arr[:, :3])
+        samples_indexes = farthest_point_sample_torch(vert_arr[:, :3], 16000)
+        original_feat = vert_arr.copy().astype("float32")
+        sampled_feat = original_feat[samples_indexes]
+
+        sampled_feat_cuda = torch.from_numpy(sampled_feat)
+        sampled_feat_cuda = sampled_feat_cuda.permute(1, 0)
+        sampled_feat_cuda = sampled_feat_cuda.unsqueeze(0)
+        sampled_feat_cuda = sampled_feat_cuda.cuda()
+
+        # run model
         was_training = self.training
         self.eval()
-        outputs = self.forward(x)
-        if "cls_pred" in outputs:
-            outputs["labels"] = self.postprocess(outputs["cls_pred"])
-
+        outputs = self.forward(sampled_feat_cuda)
+        if "pred_cls" in outputs:
+            outputs["labels"] = self.postprocess(outputs["pred_cls"])
         if was_training: self.train()
-        return tensors_to_numpy(outputs)
+
+        results = tensors_to_numpy(outputs)
+
+        # interpolation to original point cloud
+        tree = KDTree(sampled_feat[:, :3], leaf_size=2)
+        near_points = tree.query(original_feat[:,:3], k=1, return_distance=False)
+        if "labels" in outputs:
+            labels = outputs["labels"].squeeze()[near_points.reshape(-1)]
+            # map label from 0-16 to fdi system
+            labels[labels>=9] += 2
+            labels[labels>0] += 10
+            if jaw_type == "lower":
+                labels[labels>0] += 20
+            elif jaw_type == "upper":
+                pass
+            else:
+                raise "Jaw type error"
+            results["labels"] = labels
+
+        return results
 
     def load(self):
-        self.module.load_state_dict(torch.load(self.config["checkpoint_path"] + ".h5"))
+        self.load_state_dict(torch.load(self.cfg["checkpoint_path"] + ".h5"))
 
     def save(self, phase):
-        if not os.path.exists(os.path.dirname(self.config["checkpoint_path"])):
-            os.makedirs(os.path.dirname(self.config["checkpoint_path"]), exist_ok=True)
+        if not os.path.exists(os.path.dirname(self.cfg["checkpoint_path"])):
+            os.makedirs(os.path.dirname(self.cfg["checkpoint_path"]), exist_ok=True)
 
         if phase == "train":
-            torch.save(self.module.state_dict(), self.config["checkpoint_path"] + ".h5")
+            torch.save(self.state_dict(), self.cfg["checkpoint_path"] + ".h5")
         elif phase == "val":
-            torch.save(self.module.state_dict(), self.config["checkpoint_path"] + "_val.h5")
+            torch.save(self.state_dict(), self.cfg["checkpoint_path"] + "_val.h5")
         else:
             raise "phase is something unknown"
 

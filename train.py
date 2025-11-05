@@ -5,16 +5,16 @@ from AbToothSegNet.trainer import Trainer
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Train a model')
-    parser.add_argument('--model_name', default="pointnet", type=str, help = "model name. list: tsegnet | tgnet_fps/tgnet_bdl | pointnet | pointnetpp | dgcnn | pointtransformer")
-    parser.add_argument('--config_path', default="configs/pointnet.py", type=str, help = "train config file path.")
-    parser.add_argument('--experiment_name', default="pointnet_1028", type=str, help = "experiment name.")
-    parser.add_argument('--input_data_dir_path', default="data/preprocessed_data_16000_samples", type=str, help = "input data dir path.")
-    parser.add_argument('--train_data_split_txt_path', default="data/preprocessed_data_16000_samples/train_list.txt", type=str, help = "train cases list file path.")
-    parser.add_argument('--val_data_split_txt_path', default="data/preprocessed_data_16000_samples/val_list.txt", type=str, help = "val cases list file path.")
+    parser.add_argument('--model_name', default="tsegnet", type=str, help = "model name. list: tsegnet | tgnet_fps/tgnet_bdl | pointnet | pointnet2 | dgcnn | pointtransformer")
+    parser.add_argument('--config_path', default="configs/tsegnet.py", type=str, help = "train config file path.")
+    parser.add_argument('--experiment_name', default="tsegnet_1105", type=str, help = "experiment name.")
+    parser.add_argument('--input_data_dir_path', default="preprocessed_data_16000_samples", type=str, help = "input data dir path.")
+    parser.add_argument('--train_data_split_txt_path', default="preprocessed_data_16000_samples/train_list.txt", type=str, help = "train cases list file path.")
+    parser.add_argument('--val_data_split_txt_path', default="preprocessed_data_16000_samples/val_list.txt", type=str, help = "val cases list file path.")
     return parser.parse_args()
 
 def build_tsegnet_from_cfg(cfg):
-    from AbToothSegNet.models.tsegnet import TSegNet
+    from AbToothSegNet.models.tsegnet.tsegnet import TSegNet
     model = TSegNet(cfg)
     if cfg.get("pretrained_centroid_model_path", None) is not None:
         model.load_state_dict(torch.load(cfg["pretrained_centroid_model_path"] +".h5"), strict=False)
@@ -32,14 +32,17 @@ def main(args):
 
     trainer = None
     if args.model_name == "pointnet":
-        from AbToothSegNet.models.pointnet import PointNetP
-        model = PointNetP(config)
+        from AbToothSegNet.models.pointnet import PointNet
+        model = PointNet(config)
         trainer = Trainer(config, model)
     elif args.model_name == "pointnet2":
         from AbToothSegNet.models.pointnet2 import PointNet2
-        trainer = Trainer(config=config, model=PointNet2)
+        model = PointNet2(config)
+        trainer = Trainer(config, model)
     elif args.model_name =="tsegnet":
-        trainer = Trainer(config=config, model=build_tsegnet_from_cfg(config))
+        from AbToothSegNet.models.tsegnet.tsegnet import TSegNet
+        model = TSegNet(config)
+        trainer = Trainer(config, model)
 
     trainer.run()
 

@@ -3,7 +3,7 @@ import open3d as o3d
 import torch
 from AbToothSegNet.predictor import Predictor
 from AbToothSegNet.utils.o3d_utils import np_to_pcd_with_label
-from AbToothSegNet.utils.io_utils import load_mesh, get_jaw_type_from_path
+from AbToothSegNet.utils.gen_utils import load_mesh, get_jaw_type_from_path
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Predict Unseen models')
